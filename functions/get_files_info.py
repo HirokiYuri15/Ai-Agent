@@ -30,16 +30,16 @@ def dir_checker(working_dir:str, relative_dir: str=".") -> str:
             logger.error(f'"{relative_dir}" is outside the permitted working directory.')
             return f'-Error: Cannot list "{relative_dir}" as it is outside the permitted working directory'
         
+        if not os.path.exists(normalized):
+            logger.error("Some directories do not exist. Now they are being created")
+            os.makedirs(normalized, exist_ok=True)
+            return normalized
+        
         if not os.path.isdir(normalized):
             logger.error(f'"{normalized}" is not a directory.')
             return f'-Error: "{normalized}" is not a directory'
         
-        if not os.path.exists(normalized):
-            logger.error("Some directories do not exist. Now they are being created")
-            os.makedirs(normalized, exist_ok=True)
-            
-        else:
-            return normalized
+        return normalized
         
     except OSError as O:
         logger.error(f"OSError in dir_checker.py: {O}")

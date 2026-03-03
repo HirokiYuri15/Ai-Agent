@@ -13,8 +13,8 @@ try:
     import os 
     import argparse
     
-except ImportError as E:
-    logger.error(f"Error: import error at main.py: {E}")
+except ImportError as I:
+    logger.error(f"Error: import error at main.py: {I}")
     sys.exit(1)
     
 except Exception as E:
@@ -26,22 +26,24 @@ def generate_content(client: genai.Client, messages: list[types.Content], verbos
     if beautify:
         logger.info("------------ 🖼️🖼️🖼️🖼️🖼️🖼️🖼️ ---------------")
         
+
     # Check if any message contains Google-related keywords
     try:
         #only get text parts from types.content and join them
-        message_text = " ".join([part.text for msg in messages for part in msg.parts if hasattr(part, 'text')])
+        message_text = " ".join([part.text for msg in messages for part in msg.parts if hasattr(part, 'text') and part.text is not None])
         use_google_tools = any(keyword in message_text.lower() for keyword in GOOGLE_PHRASES)
 
         response = client.models.generate_content(
             model="gemini-2.0-flash-001",
             contents=messages,
             config= GOOGLE_TOOLS_CONFIG if use_google_tools else FUNCTION_CONFIG
-        )
-        
-        #ensure the part is not a function_call before appending to messages
-        if response.candidates and response.candidates[0].content:
-            messages.append(response.candidates[0].content)
+            )
             
+        if response.candidates[0]:
+            for candi in response.candidates:
+                messages.append(candi.content)
+
+                
         else:
             logger.error(f"-Error: No candidates or content found in the response")
             return None
@@ -66,14 +68,15 @@ def generate_content(client: genai.Client, messages: list[types.Content], verbos
         if not response.function_calls:
             logger.info("Response:")
             logger.info(response.text)
-            return None
+            return response.text
         
+        function_responses = []
         for function_call_item in response.function_calls:
             if hasattr (function_call_item, "name") and hasattr(function_call_item, "args"):
                 function_call_result = call_function(function_call_item, verbose)
                 
                 # Append the function result to messages so AI can see it
-                messages.append(function_call_result)
+                function_responses.append(function_call_result.parts[0])
                 
                 if verbose:
                     result_data = function_call_result.parts[0].function_response.response
@@ -82,7 +85,9 @@ def generate_content(client: genai.Client, messages: list[types.Content], verbos
             else:
                 logger.warning(f"Warning: Malfromed function_call {function_call_item}. Missing 'name' or 'args' attributes.")
                 continue
-            
+        messages.append(types.Content(role="user", parts=function_responses))
+        
+        
     except AttributeError as A:
         logger.error(f"-Error: an attribute error has occured in main.py {A}")
         return None
@@ -90,9 +95,7 @@ def generate_content(client: genai.Client, messages: list[types.Content], verbos
     except Exception as E:
         logger.error(msg=f"-Error: a general exception has occured in main.py while trying to process function calls {type(E).__name__} || {E}")
         return None
-    
-    # Recursively call generate_content so AI can process function results and respond
-    return generate_content(    client, messages, verbose, beautify)
+
 
 def main():
     try:
@@ -130,19 +133,32 @@ def main():
     except Exception as e:
         logger.error(f"Error during initialization: {type(e).__name__}: {e}")
         sys.exit(1)
-    
-    try:
-        #set up the client, user_content, and the info parts
-        client = genai.Client(api_key=api_key)  
-        user_content = types.Content(role="user", parts=[types.Part(text=args.user_prompt)])
-        messages = [user_content]
         
-        if args.verbose:
-            logger.info(f"User prompt: {args.user_prompt}") 
+        
+    client = genai.Client(api_key=api_key)  
+    user_text_part = types.Part(text=args.user_prompt)
+    user_content = types.Content(role="user", parts=[user_text_part])
+    messages = [user_content]
+                
+    if args.verbose:
+        logger.info(f"User prompt: {args.user_prompt}") 
+        
+        
+    try:
+        for _ in range(0, 20):
+            #set up the client, user_content, and the info parts
+      
+                    
+            final_response = generate_content(client=client, messages=messages, 
+                            verbose=args.verbose, beautify=args.beautify)
             
-        generate_content(client=client, messages=messages, 
-                         verbose=args.verbose, beautify=args.beautify)
-                         
+            if final_response:
+                logger.info("Final response:")
+                logger.info(final_response)
+                return
+            else:
+                logger.error("Error: Failed to generate content. Retrying...")
+                            
     except Exception as e:
         logger.error(f"Error: Failed to create client or generate content: {type(e).__name__}: {e}")
         sys.exit(1)
